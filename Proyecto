@@ -1,0 +1,495 @@
+import java.awt.*;
+import java.awt.event.*;
+import javax.swing.*;
+
+import static com.jogamp.opengl.GL.*;
+import com.jogamp.opengl.*;
+import com.jogamp.opengl.awt.GLJPanel;
+import com.jogamp.opengl.glu.GLU;
+import com.jogamp.opengl.util.FPSAnimator;
+
+import com.jogamp.opengl.util.texture.Texture;
+import com.jogamp.opengl.util.texture.awt.AWTTextureIO;
+import com.jogamp.opengl.GLProfile;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import javax.imageio.ImageIO;
+
+@SuppressWarnings("serial")
+public class MundoMinecraft extends GLJPanel implements GLEventListener, KeyListener,
+        MouseListener, MouseMotionListener, MouseWheelListener {
+
+    private static final int FPS = 60;
+
+    private static final float WALL_DIST   = 25f;
+    private static final float WALL_HEIGHT = 20f;
+    private static final float WALL_BOTTOM = -1f;
+
+    float camX = 0f, camY = 2f, camZ = 8f;
+    float yaw = 0f;
+    float pitch = 0f;
+
+    boolean forward, backward, left, right;
+
+    private int lastMouseX, lastMouseY;
+    private boolean rotating = false;
+
+    Texture texGrass, texDirt, texLeaves;
+    Texture wallFront, wallRight, wallBack, wallLeft;
+    Texture texStone; 
+
+
+    private GLU glu;
+
+    float[][] arbolesPos;
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            MundoMinecraft canvas = new MundoMinecraft();
+            canvas.setPreferredSize(new Dimension(900, 700));
+
+            JFrame frame = new JFrame("Mundo Minecraft");
+            frame.add(canvas, BorderLayout.CENTER);
+            frame.pack();
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+
+            FPSAnimator animator = new FPSAnimator(canvas, FPS, true);
+            animator.start();
+
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        });
+    }
+
+    public MundoMinecraft() {
+        addGLEventListener(this);
+        addKeyListener(this);
+        addMouseListener(this);
+        addMouseMotionListener(this);
+        addMouseWheelListener(this);
+        setFocusable(true);
+    }
+
+    Texture cargarTextura(String file) {
+        try {
+            BufferedImage img = ImageIO.read(new File(file));
+            return AWTTextureIO.newTexture(GLProfile.getDefault(), img, false);
+        } catch (Exception e) {
+            System.out.println("Error cargando textura " + file);
+            return null;
+        }
+    }
+
+    @Override
+    public void init(GLAutoDrawable drawable) {
+        GL2 gl = drawable.getGL().getGL2();
+        glu = new GLU();
+
+        gl.glEnable(GL_DEPTH_TEST);
+        gl.glClearColor(0.5f, 0.7f, 1f, 1);
+
+        gl.glEnable(GL2.GL_TEXTURE_2D);
+
+        // iluminación
+        gl.glEnable(GL2.GL_LIGHTING);
+        gl.glEnable(GL2.GL_LIGHT0);
+        float[] ambient = {0.25f, 0.25f, 0.25f, 1f};
+        float[] diffuse = {0.9f, 0.9f, 0.9f, 1f};
+        gl.glLightfv(GL2.GL_LIGHT0, GL2.GL_AMBIENT, ambient, 0);
+        gl.glLightfv(GL2.GL_LIGHT0, GL2.GL_DIFFUSE, diffuse, 0);
+        gl.glEnable(GL2.GL_COLOR_MATERIAL);
+        gl.glColorMaterial(GL2.GL_FRONT_AND_BACK, GL2.GL_AMBIENT_AND_DIFFUSE);
+        gl.glShadeModel(GL2.GL_SMOOTH);
+
+        texGrass = cargarTextura("imagenes/Pasto.jpg");
+        texDirt = cargarTextura("imagenes/Tierra.jpg");
+        texLeaves = cargarTextura("imagenes/Pasto.jpg");
+        texStone = cargarTextura("imagenes/Piedra.jpg"); 
+
+
+        wallFront = cargarTextura("imagenes/Cielo.jpg");
+        wallRight = cargarTextura("imagenes/Bosque.png");
+        wallBack = cargarTextura("imagenes/Atras.jpg");
+        wallLeft = cargarTextura("imagenes/Rio.jpg");
+
+        int cantidad = 10;
+        arbolesPos = new float[cantidad][3];
+
+        for (int i = 0; i < cantidad; i++) {
+            while (true) {
+                float x = (float) (Math.random() * 16 - 8);
+                float z = (float) (Math.random() * 16 - 8);
+
+                boolean separado = true;
+                for (int j = 0; j < i; j++) {
+                    float dx = x - arbolesPos[j][0];
+                    float dz = z - arbolesPos[j][1];
+                    float dist2 = dx * dx + dz * dz;
+                    if (dist2 < 25f) {
+                        separado = false;
+                        break;
+                    }
+                }
+
+                if (separado) {
+                    arbolesPos[i][0] = x;
+                    arbolesPos[i][1] = z;
+                    break;
+                }
+            }
+        }
+    }
+
+    @Override
+    public void display(GLAutoDrawable drawable) {
+
+        moverFPS();
+
+        GL2 gl = drawable.getGL().getGL2();
+        gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gl.glLoadIdentity();
+
+        float dirX = (float) Math.sin(Math.toRadians(yaw));
+        float dirZ = (float) -Math.cos(Math.toRadians(yaw));
+        float dirY = (float) -Math.sin(Math.toRadians(pitch));
+
+        glu.gluLookAt(camX, camY, camZ,
+                camX + dirX, camY + dirY, camZ + dirZ,
+                0, 1, 0);
+
+        // posición de la luz (direccional, arriba a la derecha)
+        float[] lightPos = {15f, 20f, 10f, 0f};
+        gl.glLightfv(GL2.GL_LIGHT0, GL2.GL_POSITION, lightPos, 0);
+
+        gl.glColor3f(1f, 1f, 1f);
+
+        drawTerrain(gl);
+        drawTrees(gl);
+        drawHouse(gl);
+
+        drawFrontWall(gl);
+        drawRightWall(gl);
+        drawBackWall(gl);
+        drawLeftWall(gl);
+
+    }
+
+    private void drawTerrain(GL2 gl) {
+        for (int x = -20; x <= 20; x++) {
+            for (int z = -20; z <= 20; z++) {
+                gl.glPushMatrix();
+                gl.glTranslatef(x, -1, z);
+                drawBlock(gl, texGrass);
+                gl.glPopMatrix();
+            }
+        }
+    }
+
+    private void drawTrees(GL2 gl) {
+        for (float[] pos : arbolesPos) {
+            drawTree(gl, pos[0], pos[1]);
+        }
+    }
+
+    private void drawTree(GL2 gl, float bx, float bz) {
+        drawShadow(gl, bx, bz);
+
+        for (int y = 0; y < 2; y++) {
+            gl.glPushMatrix();
+            gl.glTranslatef(bx, y - 1, bz);
+            drawBlock(gl, texDirt);
+            gl.glPopMatrix();
+        }
+
+        for (int x = -1; x <= 1; x++) {
+            for (int y = 1; y <= 2; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    gl.glPushMatrix();
+                    gl.glTranslatef(bx + x, y, bz + z);
+                    drawBlock(gl, texLeaves);
+                    gl.glPopMatrix();
+                }
+            }
+        }
+    }
+  private void drawHouse(GL2 gl) {
+
+    // Nueva ubicación segura de la casa
+    float baseX = 10f;     
+    float baseZ = -12f;  
+    float baseY = -1f;
+    int width = 5;
+    int height = 3;
+    int depth = 5;
+
+    // --- PAREDES ---
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+
+                // puerta al frente
+                if (z == 0 && x == width / 2 && y < 2)
+                    continue;
+
+                // ventana trasera
+                if (z == depth - 1 && y == 1 && (x == 1 || x == 2 || x == 3))
+                    continue;
+
+                gl.glPushMatrix();
+                gl.glTranslatef(baseX + x, baseY + y, baseZ + z);
+                drawBlock(gl, texDirt);  // madera
+                gl.glPopMatrix();
+            }
+        }
+    }
+
+    // --- PUERTA ---
+    for (int y = 0; y < 2; y++) {
+        gl.glPushMatrix();
+        gl.glTranslatef(baseX + width / 2, baseY + y, baseZ);
+        drawBlock(gl, texGrass); // puerta (luego te creo textura)
+        gl.glPopMatrix();
+    }
+
+// --- TECHO DE PIEDRA ---
+for (int x = -1; x <= width; x++) {
+    for (int z = -1; z <= depth; z++) {
+        gl.glPushMatrix();
+        gl.glTranslatef(baseX + x, baseY + height, baseZ + z);
+        drawBlock(gl, texStone); // ← NUEVA TEXTURA DE PIEDRA
+        gl.glPopMatrix();
+    }
+}
+
+    
+}
+
+
+private void drawShadow(GL2 gl, float x, float z) {
+
+    gl.glPushAttrib(GL2.GL_ENABLE_BIT | GL2.GL_CURRENT_BIT | GL2.GL_COLOR_BUFFER_BIT);
+    gl.glPushMatrix();
+
+    // Mover sombra al piso CORRECTO
+    gl.glTranslatef(x, -0.5f + 0.01f, z);  // justo sobre el pasto
+
+    gl.glDisable(GL2.GL_TEXTURE_2D);
+    gl.glEnable(GL2.GL_BLEND);
+    gl.glBlendFunc(GL2.GL_SRC_ALPHA, GL2.GL_ONE_MINUS_SRC_ALPHA);
+
+    gl.glColor4f(0f, 0f, 0f, 0.35f);  // sombra suave
+
+    gl.glBegin(GL2.GL_QUADS);
+    gl.glVertex3f(-1.2f, 0f, -1.2f);
+    gl.glVertex3f( 1.2f, 0f, -1.2f);
+    gl.glVertex3f( 1.2f, 0f,  1.2f);
+    gl.glVertex3f(-1.2f, 0f,  1.2f);
+    gl.glEnd();
+
+    gl.glPopMatrix();
+    gl.glPopAttrib();
+}
+
+
+
+
+    private void drawFrontWall(GL2 g) {
+        wallFront.bind(g);
+        g.glBegin(GL2.GL_QUADS);
+        g.glNormal3f(0f, 0f, 1f);
+        g.glTexCoord2f(0, 1); g.glVertex3f(-WALL_DIST, WALL_BOTTOM, -WALL_DIST);
+        g.glTexCoord2f(1, 1); g.glVertex3f( WALL_DIST, WALL_BOTTOM, -WALL_DIST);
+        g.glTexCoord2f(1, 0); g.glVertex3f( WALL_DIST, WALL_HEIGHT, -WALL_DIST);
+        g.glTexCoord2f(0, 0); g.glVertex3f(-WALL_DIST, WALL_HEIGHT, -WALL_DIST);
+        g.glEnd();
+    }
+
+    private void drawRightWall(GL2 g) {
+        wallRight.bind(g);
+        g.glBegin(GL2.GL_QUADS);
+        g.glNormal3f(-1f, 0f, 0f);
+        g.glTexCoord2f(0, 1); g.glVertex3f( WALL_DIST, WALL_BOTTOM, -WALL_DIST);
+        g.glTexCoord2f(1, 1); g.glVertex3f( WALL_DIST, WALL_BOTTOM,  WALL_DIST);
+        g.glTexCoord2f(1, 0); g.glVertex3f( WALL_DIST, WALL_HEIGHT,  WALL_DIST);
+        g.glTexCoord2f(0, 0); g.glVertex3f( WALL_DIST, WALL_HEIGHT, -WALL_DIST);
+        g.glEnd();
+    }
+
+    private void drawBackWall(GL2 g) {
+        wallBack.bind(g);
+        g.glBegin(GL2.GL_QUADS);
+        g.glNormal3f(0f, 0f, -1f);
+        g.glTexCoord2f(0, 1); g.glVertex3f( WALL_DIST, WALL_BOTTOM,  WALL_DIST);
+        g.glTexCoord2f(1, 1); g.glVertex3f(-WALL_DIST, WALL_BOTTOM,  WALL_DIST);
+        g.glTexCoord2f(1, 0); g.glVertex3f(-WALL_DIST, WALL_HEIGHT,  WALL_DIST);
+        g.glTexCoord2f(0, 0); g.glVertex3f( WALL_DIST, WALL_HEIGHT,  WALL_DIST);
+        g.glEnd();
+    }
+
+    private void drawLeftWall(GL2 g) {
+        wallLeft.bind(g);
+        g.glBegin(GL2.GL_QUADS);
+        g.glNormal3f(1f, 0f, 0f);
+        g.glTexCoord2f(0, 1); g.glVertex3f(-WALL_DIST, WALL_BOTTOM,  WALL_DIST);
+        g.glTexCoord2f(1, 1); g.glVertex3f(-WALL_DIST, WALL_BOTTOM, -WALL_DIST);
+        g.glTexCoord2f(1, 0); g.glVertex3f(-WALL_DIST, WALL_HEIGHT, -WALL_DIST);
+        g.glTexCoord2f(0, 0); g.glVertex3f(-WALL_DIST, WALL_HEIGHT,  WALL_DIST);
+        g.glEnd();
+    }
+
+    private void drawBlock(GL2 gl, Texture tex) {
+        tex.bind(gl);
+
+        gl.glBegin(GL2.GL_QUADS);
+
+        // FRONT
+        gl.glNormal3f(0f, 0f, 1f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f(-0.5f, -0.5f, 0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f( 0.5f, -0.5f, 0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f( 0.5f,  0.5f, 0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f(-0.5f,  0.5f, 0.5f);
+
+        // BACK
+        gl.glNormal3f(0f, 0f, -1f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f( 0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f(-0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f(-0.5f,  0.5f, -0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f( 0.5f,  0.5f, -0.5f);
+
+        // LEFT
+        gl.glNormal3f(-1f, 0f, 0f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f(-0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f(-0.5f, -0.5f,  0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f(-0.5f,  0.5f,  0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f(-0.5f,  0.5f, -0.5f);
+
+        // RIGHT
+        gl.glNormal3f(1f, 0f, 0f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f( 0.5f, -0.5f,  0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f( 0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f( 0.5f,  0.5f, -0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f( 0.5f,  0.5f,  0.5f);
+
+        // TOP
+        gl.glNormal3f(0f, 1f, 0f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f(-0.5f,  0.5f,  0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f( 0.5f,  0.5f,  0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f( 0.5f,  0.5f, -0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f(-0.5f,  0.5f, -0.5f);
+
+        // BOTTOM
+        gl.glNormal3f(0f, -1f, 0f);
+        gl.glTexCoord2f(0, 1); gl.glVertex3f(-0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 1); gl.glVertex3f( 0.5f, -0.5f, -0.5f);
+        gl.glTexCoord2f(1, 0); gl.glVertex3f( 0.5f, -0.5f,  0.5f);
+        gl.glTexCoord2f(0, 0); gl.glVertex3f(-0.5f, -0.5f,  0.5f);
+
+        gl.glEnd();
+    }
+
+    private void moverFPS() {
+        float speed = 0.15f;
+
+        float dx = (float) Math.sin(Math.toRadians(yaw));
+        float dz = (float) -Math.cos(Math.toRadians(yaw));
+
+        if (forward) {
+            camX += dx * speed;
+            camZ += dz * speed;
+        }
+        if (backward) {
+            camX -= dx * speed;
+            camZ -= dz * speed;
+        }
+        if (left) {
+            camX += Math.sin(Math.toRadians(yaw - 90)) * speed;
+            camZ += -Math.cos(Math.toRadians(yaw - 90)) * speed;
+        }
+        if (right) {
+            camX += Math.sin(Math.toRadians(yaw + 90)) * speed;
+            camZ += -Math.cos(Math.toRadians(yaw + 90)) * speed;
+        }
+    }
+
+    @Override
+    public void keyPressed(KeyEvent e) {
+        switch (e.getKeyCode()) {
+            case KeyEvent.VK_W:
+            case KeyEvent.VK_UP:    forward = true;  break;
+            case KeyEvent.VK_S:
+            case KeyEvent.VK_DOWN:  backward = true; break;
+            case KeyEvent.VK_A:
+            case KeyEvent.VK_LEFT:  left = true;     break;
+            case KeyEvent.VK_D:
+            case KeyEvent.VK_RIGHT: right = true;    break;
+        }
+    }
+
+    @Override
+    public void keyReleased(KeyEvent e) {
+        switch (e.getKeyCode()) {
+            case KeyEvent.VK_W:
+            case KeyEvent.VK_UP:    forward = false;  break;
+            case KeyEvent.VK_S:
+            case KeyEvent.VK_DOWN:  backward = false; break;
+            case KeyEvent.VK_A:
+            case KeyEvent.VK_LEFT:  left = false;     break;
+            case KeyEvent.VK_D:
+            case KeyEvent.VK_RIGHT: right = false;    break;
+        }
+    }
+
+    @Override public void keyTyped(KeyEvent e) {}
+
+    @Override
+    public void mousePressed(MouseEvent e) {
+        rotating = true;
+        lastMouseX = e.getX();
+        lastMouseY = e.getY();
+    }
+
+    @Override public void mouseReleased(MouseEvent e) { rotating = false; }
+
+    @Override
+    public void mouseDragged(MouseEvent e) {
+        if (rotating) {
+            int dx = e.getX() - lastMouseX;
+            int dy = e.getY() - lastMouseY;
+
+            float sens = 0.3f;
+
+            yaw += dx * sens;
+            pitch += dy * sens;
+
+            if (pitch > 89) pitch = 89;
+            if (pitch < -89) pitch = -89;
+
+            lastMouseX = e.getX();
+            lastMouseY = e.getY();
+        }
+    }
+
+    @Override public void mouseMoved(MouseEvent e) {}
+    @Override public void mouseClicked(MouseEvent e) {}
+    @Override public void mouseEntered(MouseEvent e) {}
+    @Override public void mouseExited(MouseEvent e) {}
+    @Override public void mouseWheelMoved(MouseWheelEvent e) {}
+
+    @Override
+    public void reshape(GLAutoDrawable drawable, int x, int y, int width, int height) {
+        GL2 gl = drawable.getGL().getGL2();
+        if (height == 0) height = 1;
+
+        float aspect = (float) width / height;
+
+        gl.glMatrixMode(GL2.GL_PROJECTION);
+        gl.glLoadIdentity();
+
+        glu.gluPerspective(60, aspect, 0.1f, 500f);
+
+        gl.glMatrixMode(GL2.GL_MODELVIEW);
+        gl.glLoadIdentity();
+    }
+
+    @Override public void dispose(GLAutoDrawable drawable) {}
+}
